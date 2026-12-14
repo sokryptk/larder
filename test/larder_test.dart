@@ -222,6 +222,56 @@ void main() {
     expect(reloads, 2);
   });
 
+  test('a disabled source waits until it is enabled', () async {
+    final server = _Server();
+    final larder = Larder();
+    Source<String> source(bool enabled) => Source(
+          key: const ['me', 'name'],
+          load: server.load,
+          enabled: enabled,
+          retryDelays: const [],
+        );
+    final shelf = larder.shelf(source(false))..addListener(() {});
+    await pumpEventQueue();
+    expect(server.calls, 0);
+    expect(shelf.value.fetching, isFalse);
+
+    larder.shelf(source(true));
+    await pumpEventQueue();
+    expect(server.calls, 1);
+  });
+
+  test('a failed change rolls back its optimistic put and reloads', () async {
+    var name = 'Ada';
+    final larder = Larder();
+    final source = Source<String>(
+      key: const ['me', 'name'],
+      load: () async => name,
+      retryDelays: const [],
+    );
+    final shelf = larder.shelf(source)..addListener(() {});
+    await pumpEventQueue();
+
+    final change = larder.change<void>(
+      () async => throw StateError('refused'),
+      refresh: [
+        ['me'],
+      ],
+      optimistic: (larder) =>
+          larder.put<String>(['me', 'name'], (_) => 'Grace'),
+    );
+    expect(shelf.value.data, 'Grace');
+    await expectLater(change, throwsStateError);
+    expect(shelf.value.data, 'Ada');
+
+    name = 'Ada Lovelace';
+    await larder.change(() async {}, refresh: [
+      ['me'],
+    ]);
+    await pumpEventQueue();
+    expect(shelf.value.data, 'Ada Lovelace');
+  });
+
   testWidgets('LarderBuilder follows its source and its key', (tester) async {
     final larder = Larder();
     Widget app(String who) => LarderScope(

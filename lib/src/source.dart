@@ -14,6 +14,7 @@ class Source<T> {
     this.saved,
     this.retryDelays = defaultRetryDelays,
     this.retryIf,
+    this.enabled = true,
   });
 
   static const defaultRetryDelays = [
@@ -46,6 +47,10 @@ class Source<T> {
 
   /// Whether an error is worth another attempt; every error is by default.
   final bool Function(Object error)? retryIf;
+
+  /// False holds loads back, for data that needs something not known yet
+  /// (a selected id, a signed-in user). Watchers still see any data held.
+  final bool enabled;
 }
 
 /// Turns data into JSON for the store and back.

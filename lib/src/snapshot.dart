@@ -34,6 +34,9 @@ class Snapshot<T> {
   /// Nothing to draw yet and a load is running.
   bool get isLoading => fetching && !hasData && error == null;
 
+  /// Data is drawn and a load is running behind it.
+  bool get isRefreshing => fetching && hasData;
+
   T get requireData {
     if (!hasData) throw StateError('This snapshot has no data');
     return data as T;

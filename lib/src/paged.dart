@@ -36,6 +36,7 @@ class PagedSource<T, C> extends Source<Paged<T, C>> {
     super.saved,
     super.retryDelays,
     super.retryIf,
+    super.enabled,
   }) : super(load: () => _firstPage(loadPage));
 
   /// Loads the page at [cursor]; null asks for the first.

@@ -45,8 +45,12 @@ class Larder {
   Shelf<T> shelf<T>(Source<T> source) {
     final shelf = _shelfFor<T>(source.key);
     final keepFor = shelf._source?.keepFor;
+    final wasEnabled = shelf._source?.enabled ?? false;
     shelf._source = source;
     if (!shelf.watched && keepFor != source.keepFor) shelf._scheduleRelease();
+    if (shelf.watched && source.enabled && !wasEnabled && shelf.stale) {
+      scheduleMicrotask(shelf._refetchQuietly);
+    }
     return shelf;
   }
 
@@ -75,6 +79,35 @@ class Larder {
   void put<T>(LarderKey key, T Function(T? current) update) {
     final shelf = _shelfFor<T>(key);
     shelf._put(update(shelf.value.hasData ? shelf.value.data as T : null));
+  }
+
+  /// Runs a write, then reloads everything under [refresh], whether the
+  /// write worked or not. [optimistic] may [put] the expected result first;
+  /// if the write fails, the shelves under [refresh] go back to what they
+  /// held before it, and the error is rethrown.
+  Future<R> change<R>(
+    Future<R> Function() write, {
+    List<LarderKey> refresh = const [],
+    void Function(Larder larder)? optimistic,
+  }) async {
+    final before = <Shelf<dynamic>, Snapshot<dynamic>>{
+      if (optimistic != null)
+        for (final prefix in refresh)
+          for (final shelf in _matching(prefix)) shelf: shelf.value,
+    };
+    optimistic?.call(this);
+    try {
+      return await write();
+    } catch (_) {
+      before.forEach((shelf, snapshot) => shelf._rollBack(snapshot));
+      rethrow;
+    } finally {
+      if (!_disposed) {
+        for (final prefix in refresh) {
+          invalidate(prefix);
+        }
+      }
+    }
   }
 
   /// Marks every shelf under [prefix] stale and reloads the watched ones;
@@ -259,6 +292,9 @@ class Shelf<T> extends ChangeNotifier implements ValueListenable<Snapshot<T>> {
     if (source == null) {
       return Future.error(StateError('$id has no source to load it'));
     }
+    if (!source.enabled) {
+      return Future.error(StateError('$id is not enabled'));
+    }
     final done = Completer<T>();
     final future = done.future..ignore();
     _pending = done;
@@ -301,7 +337,7 @@ class Shelf<T> extends ChangeNotifier implements ValueListenable<Snapshot<T>> {
     _release?.cancel();
     if (_gone) return;
     final source = _source;
-    if (source != null && stale && _inflight == null) {
+    if (source != null && source.enabled && stale && _inflight == null) {
       // Builders read this in the frame that subscribed; the load itself
       // starts after it, so no listener is told during a build.
       _value = _with(fetching: true);
@@ -335,7 +371,9 @@ class Shelf<T> extends ChangeNotifier implements ValueListenable<Snapshot<T>> {
     });
   }
 
-  void _refetchQuietly() => fetch().ignore();
+  void _refetchQuietly() {
+    if (_source?.enabled ?? false) fetch().ignore();
+  }
 
   /// Drops the running load: its answer will not land.
   void _drop() {
@@ -353,11 +391,26 @@ class Shelf<T> extends ChangeNotifier implements ValueListenable<Snapshot<T>> {
     waiting?.complete(data);
   }
 
+  void _rollBack(Snapshot<T> snapshot) {
+    if (_gone) return;
+    final waiting = _pending;
+    _drop();
+    _set(snapshot);
+    if (snapshot.hasData) {
+      _save(snapshot.data as T);
+      waiting?.complete(snapshot.data as T);
+    } else {
+      waiting?.completeError(const LarderEvicted());
+    }
+  }
+
   void _invalidate() {
     _invalid = true;
     // A load already running may carry what the write changed, so it is
     // replaced even when nothing watches.
-    if (_source == null || (!watched && _pending == null)) return;
+    final source = _source;
+    if (source == null || !source.enabled) return;
+    if (!watched && _pending == null) return;
     final waiting = _pending;
     _drop();
     final reload = fetch();

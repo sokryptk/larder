@@ -118,3 +118,8 @@ class _LarderBuilderState<T> extends State<LarderBuilder<T>> {
   Widget build(BuildContext context) =>
       widget.builder(context, _shelf?.value ?? Snapshot<T>());
 }
+
+/// `context.larder` is the nearest [LarderScope]'s larder.
+extension LarderContext on BuildContext {
+  Larder get larder => LarderScope.of(this);
+}

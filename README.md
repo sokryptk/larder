@@ -30,6 +30,7 @@ LarderBuilder<List<Chat>>(
   source: chats(account, space),
   builder: (context, snapshot) {
     if (snapshot.isLoading) return const Spinner();
+    // snapshot.isRefreshing: data is drawn and a reload runs behind it.
     if (!snapshot.hasData) return ErrorView(snapshot.error);
     return ChatList(snapshot.requireData);
   },
@@ -53,6 +54,64 @@ Code that is not a widget subscribes the same way: `larder.shelf(source)` is a `
 | Foreground | `LarderScope` reloads watched, stale keys when the app resumes; call `larder.resumed()` yourself when the network comes back. |
 | Memory | A key nothing watches is released after `keepFor` (5 minutes by default). |
 | Paged lists | `PagedSource` loads a page at a time; `larder.more(source)` adds the next one, and a reload starts over from the first. |
+
+## Writes
+
+```dart
+await context.larder.change(
+  () => api.renameChat(id, title),
+  refresh: [[account, 'chats']],
+  optimistic: (larder) => larder.put<List<Chat>>(
+    [account, 'chats', space],
+    (chats) => [for (final c in chats ?? []) c.id == id ? c.copyWith(title: title) : c],
+  ),
+);
+```
+
+The optimistic `put` draws the result at once.
+If the write fails, everything under `refresh` goes back to what it held and the error is rethrown; either way those keys reload afterwards.
+
+## Data that depends on other data
+
+```dart
+Source(
+  key: [account, 'chat', chatId],
+  load: () => api.getChat(chatId!),
+  enabled: chatId != null,
+);
+```
+
+A disabled source holds its loads back; watchers start loading as soon as a later build passes `enabled: true`.
+
+## Stores
+
+Anything that reads and writes strings works.
+With `shared_preferences`:
+
+```dart
+class PrefsStore implements LarderStore {
+  PrefsStore(this.prefs, {this.prefix = 'larder:'});
+  final SharedPreferencesAsync prefs;
+  final String prefix;
+
+  @override
+  Future<String?> read(String key) => prefs.getString('$prefix$key');
+  @override
+  Future<void> write(String key, String value) => prefs.setString('$prefix$key', value);
+  @override
+  Future<void> delete(String key) => prefs.remove('$prefix$key');
+  @override
+  Future<void> deleteWhere(bool Function(String key) test) async {
+    for (final key in await prefs.getKeys()) {
+      if (key.startsWith(prefix) && test(key.substring(prefix.length))) {
+        await prefs.remove(key);
+      }
+    }
+  }
+}
+```
+
+Use an encrypted store (for example `flutter_secure_storage`) when saved data is private, and pass `onStoreError` to see store failures: they never fail a load.
 
 ## What not to save
 
