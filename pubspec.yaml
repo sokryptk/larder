@@ -1,0 +1,24 @@
+name: larder
+description: Keyed server data for Flutter. Draws the last copy at once, refreshes it in the background, shares one load between every screen that asks, and can keep copies across launches.
+version: 0.1.0
+repository: https://github.com/sokryptk/larder
+issue_tracker: https://github.com/sokryptk/larder/issues
+topics:
+  - cache
+  - state-management
+  - network
+  - offline
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+  flutter: '>=3.24.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  fake_async: ^1.3.1
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
